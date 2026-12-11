@@ -6,7 +6,7 @@ import re
 from PIL import Image, ImageChops
 
 from .project import timestamp
-from .tools import ENGINE_ROOT, executable, ffmpeg, ffprobe
+from .tools import ENGINE_ROOT, ToolError, executable, ffmpeg, ffprobe
 
 
 SUBTITLE_TIME = re.compile(r"(\d+):(\d+):(\d+)[,.](\d+)")
@@ -221,7 +221,13 @@ def vision_draft(project, step, profile, english, gpu, job):
             "-c", "8192", "--temp", "0.1"]
     for entry in frames:
         args += ["--image", project.path / entry["image"]]
-    out, _ = run_inference(job, args, gpu, ["-ngl", "99"], ["-ngl", "0", "--no-mmproj-offload"])
+    engine_error = None
+    try:
+        out, _ = run_inference(job, args, gpu, ["-ngl", "99"], ["-ngl", "0", "--no-mmproj-offload"])
+    except ToolError as error:
+        # Some Windows builds return an error while shutting down after generating the full response.
+        engine_error = error
+        out = error.stdout
     decoded = out.decode("utf-8", "replace")
     decoder = json.JSONDecoder()
     for match in reversed(list(re.finditer(r"\{", decoded))):
@@ -250,6 +256,8 @@ def vision_draft(project, step, profile, english, gpu, job):
                                      "\nParámetro sin respaldo literal: ") + parameters
         candidate["pending"] = "\n".join(filter(None, (step["pending"], candidate["pending"])))
         return {**step, **{key: candidate[key] for key in fields}}
+    if engine_error:
+        raise engine_error
     step["pending"] += ("\nThe visual model returned an invalid draft." if english else
                         "\nEl modelo visual devolvió un borrador inválido.")
     return step

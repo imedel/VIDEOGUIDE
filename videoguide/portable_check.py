@@ -26,7 +26,7 @@ def run_check(sample, report):
             video = folder / "Demostración.mp4"
             job = Job()
             job.run([ffmpeg(), "-v", "error", "-loop", "1", "-i", image, "-i", sample,
-                     "-shortest", "-vf", "format=yuv420p", "-c:v", "mpeg4",
+                     "-shortest", "-t", "4", "-vf", "format=yuv420p", "-c:v", "mpeg4",
                      "-c:a", "aac", "-threads", "1", video])
             job.run([ffplay(), "-version"])
             info = probe(video, job)

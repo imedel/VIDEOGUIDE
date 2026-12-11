@@ -15,6 +15,13 @@ class Cancelled(Exception):
     pass
 
 
+class ToolError(RuntimeError):
+    def __init__(self, tool, returncode, output, error):
+        detail = error.decode("utf-8", "replace").strip()
+        super().__init__(f"{tool} (código {returncode}): {detail[-1400:]}")
+        self.stdout = output
+
+
 class Job:
     def __init__(self):
         self.cancel = threading.Event()
@@ -31,8 +38,9 @@ class Job:
         if self.cancel.is_set():
             raise Cancelled()
         flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-        with subprocess.Popen([str(arg) for arg in args], stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, env=env, creationflags=flags) as process:
+        with subprocess.Popen([str(arg) for arg in args], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              env=env, creationflags=flags) as process:
             started = time.monotonic()
             while True:
                 try:
@@ -46,8 +54,7 @@ class Job:
                             raise Cancelled()
                         raise RuntimeError(f"{Path(args[0]).name} agotó el tiempo de espera.")
             if process.returncode:
-                message = err.decode("utf-8", "replace").strip()
-                raise RuntimeError(f"{Path(args[0]).name}: {message[-1400:]}")
+                raise ToolError(Path(args[0]).name, process.returncode, out, err)
         return out, err.decode("utf-8", "replace")
 
 

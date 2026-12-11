@@ -69,14 +69,14 @@ try {
     Get-Asset "$tessdata/spa.traineddata" "$ocr/tessdata/spa.traineddata" '6f2e04d02774a18f01bed44b1111f2cd7f3ba7ac9dc4373cd3f898a40ea6b464'
     Get-Asset 'https://raw.githubusercontent.com/tesseract-ocr/tesseract/5.5.0/LICENSE' "$licenses/tesseract.txt"
 
-    $visionUrl = 'https://github.com/ggml-org/llama.cpp/releases/download/b8070/llama-b8070-bin-win-cpu-x64.zip'
-    Get-Asset $visionUrl "$staging/llama.zip" 'd1082d0d209b3edb964c73cad529b54e7762aecef65109f013cb071cef0952bc'
+    $visionUrl = 'https://github.com/ggml-org/llama.cpp/releases/download/b13171/llama-b13171-bin-win-cpu-x64.zip'
+    Get-Asset $visionUrl "$staging/llama.zip" '5d91f747a77f5418ba825ec7f6b7a51c31fdbada720a51ad6ba3c3982525fbef'
     Expand-Asset "$staging/llama.zip" "$staging/llama"
     Copy-BinaryFolder "$staging/llama" 'llama-mtmd-cli.exe' $vision
     $qwen = 'https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF/resolve/1cd86afb9a95c410a6038ab3b40d8b578c892266'
     Get-Asset "$qwen/Qwen3VL-4B-Instruct-Q4_K_M.gguf" "$vision/4b/model.gguf" '66358cb18bb6b3b1b6675aa412c7a88ef01d228f481184d13668e5201c730a0a'
     Get-Asset "$qwen/mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf" "$vision/4b/mmproj.gguf" '30ba2c7dd3127a4561b6cba9d13d0f711c91bdb38742e2f56d73c8cb596bd06d'
-    Get-Asset 'https://raw.githubusercontent.com/ggml-org/llama.cpp/b8070/LICENSE' "$licenses/llama.txt"
+    Get-Asset 'https://raw.githubusercontent.com/ggml-org/llama.cpp/b13171/LICENSE' "$licenses/llama.txt"
     Copy-Item "$licenses/tesseract.txt" "$licenses/qwen-apache-2.0.txt"
 
     $officeUrl = 'https://downloadarchive.documentfoundation.org/libreoffice/old/25.8.4.2/win/x86_64/LibreOffice_25.8.4.2_Win_x86-64.msi'
@@ -128,7 +128,7 @@ las indicadas en la documentación de cada familia.
         ffmpeg = @{ version = '8.0.1 Gyan Essentials'; source = 'https://ffmpeg.org/releases/ffmpeg-8.0.1.tar.xz'; distribution = $ffUrl; license = 'GPL-3.0-or-later'; notice = 'ffmpeg.txt' }
         whisper = @{ version = 'whisper.cpp 1.8.3 + large-v3-turbo Q5_0'; source = 'https://github.com/ggml-org/whisper.cpp/tree/v1.8.3'; model = $voiceModel; license = 'MIT'; notice = 'whisper.txt' }
         ocr = @{ version = '5.5.0.20241111 + tessdata_fast 4.1.0'; source = 'https://github.com/tesseract-ocr/tesseract/tree/5.5.0'; distribution = $ocrUrl; license = 'Apache-2.0'; notice = 'tesseract.txt' }
-        vision = @{ version = 'llama.cpp b8070 + Qwen3-VL 4B Q4_K_M, proyector Q8_0'; source = 'https://github.com/ggml-org/llama.cpp/tree/b8070'; model = $qwen; license = 'MIT / Apache-2.0'; notice = 'llama.txt' }
+        vision = @{ version = 'llama.cpp b13171 + Qwen3-VL 4B Q4_K_M, proyector Q8_0'; source = 'https://github.com/ggml-org/llama.cpp/tree/b13171'; model = $qwen; license = 'MIT / Apache-2.0'; notice = 'llama.txt' }
         office = @{ version = '25.8.4.2 x64'; source = 'https://downloadarchive.documentfoundation.org/libreoffice/old/25.8.4.2/src/'; distribution = $officeUrl; license = 'MPL-2.0 / LGPL-3.0-or-later y dependencias'; notice = 'libreoffice.txt' }
         runtime = @{ version = $redist.Name; source = 'https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist'; license = 'Microsoft Visual Studio 2022 Redistributable Code'; notice = 'visual-cpp.txt' }
         fonts = @{ version = 'Las incluidas en LibreOffice 25.8.4.2'; source = 'https://downloadarchive.documentfoundation.org/libreoffice/old/25.8.4.2/src/'; license = 'Según familia'; notice = 'fonts.txt' }

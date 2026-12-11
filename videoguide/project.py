@@ -1,6 +1,6 @@
 import json
 import sqlite3
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 
@@ -22,7 +22,7 @@ class Project:
     def create(cls, path, video):
         path = Path(path).resolve()
         path.mkdir()
-        with sqlite3.connect(path / "proyecto.sqlite3") as db:
+        with closing(sqlite3.connect(path / "proyecto.sqlite3")) as db, db:
             db.executescript("""
                 CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
                 CREATE TABLE batches (
