@@ -82,13 +82,14 @@ try {
     $officeUrl = 'https://downloadarchive.documentfoundation.org/libreoffice/old/25.8.4.2/win/x86_64/LibreOffice_25.8.4.2_Win_x86-64.msi'
     $msi = Join-Path $staging 'office.msi'
     $extracted = Join-Path $staging 'extracted'
-    $msiLog = Join-Path $staging 'office-msi.log'
     Get-Asset $officeUrl $msi 'b2b23d91bda5ad6e97b38008b082060a55d2a3c7c269b2c0e78daca865133d48'
-    $installer = Start-Process msiexec.exe -ArgumentList "/a `"$msi`" /qn TARGETDIR=`"$extracted`" /l*v `"$msiLog`"" -Wait -PassThru
-    if ($installer.ExitCode -notin @(0, 3010)) {
-        if (Test-Path $msiLog) { Get-Content $msiLog -Tail 35 }
-        throw "La extracción administrativa de LibreOffice falló ($($installer.ExitCode))."
-    }
+    Get-Asset 'https://github.com/activescott/lessmsi/releases/download/v2.12.10/lessmsi-v2.12.10.zip' "$staging/lessmsi.zip" 'b4848a10ddd66ef34310d1266b69a4cc96b77aba7c35297c490a34ea52b17016'
+    Expand-Asset "$staging/lessmsi.zip" "$staging/lessmsi"
+    $lessmsi = Get-ChildItem "$staging/lessmsi" -Recurse -File -Filter 'lessmsi.exe' | Select-Object -First 1
+    if (-not $lessmsi) { throw 'El paquete de extracción no contiene lessmsi.exe.' }
+    Write-Host 'Extrayendo los archivos de LibreOffice'
+    & $lessmsi.FullName x $msi "$extracted\"
+    if ($LASTEXITCODE -ne 0) { throw "No se pudo extraer LibreOffice ($LASTEXITCODE)." }
     $soffice = Get-ChildItem "$staging/extracted" -Recurse -File -Filter 'soffice.exe' |
         Select-Object -First 1
     if (-not $soffice) { throw 'El MSI extraído no contiene soffice.exe.' }

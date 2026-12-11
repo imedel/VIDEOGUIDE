@@ -51,7 +51,7 @@ jobs:
           name: VideoAGuia-Windows-x64-4B
           path: dist/VideoAGuia/
           if-no-files-found: error
-          compression-level: 0
+          compression-level: 1
           retention-days: 90
       - name: Mostrar enlace
         shell: pwsh
