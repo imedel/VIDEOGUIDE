@@ -22,9 +22,10 @@ Conserva el vídeo en su ruta original. La carpeta `.vgproj` contiene SQLite y l
 
 En **Audio**, elige **Detectar**, **Con narración**, **Sin audio** o **Música / sin narración**.
 Los dos últimos omiten Whisper. Con **Visión** en **auto**, se prioriza la narración o los
-subtítulos cuando aportan texto. Con detalle normal o bajo, 4B analiza como máximo una
-captura representativa por bloque de 20 segundos. Los demás pasos conservan las capturas
-y el OCR. La barra indica el porcentaje del flujo y el tiempo transcurrido. Si el motor visual
+subtítulos cuando aportan texto. En grabaciones de pantalla, el análisis combina OCR, cambios locales de interfaz y seguimiento
+del puntero o de la zona resaltada cuando son visibles. Visión contrasta capturas anterior y
+posterior con la narración de ese tramo. La exportación usa las capturas asociadas al paso
+y omite los puntos internos por revisar. La barra indica el porcentaje del flujo y el tiempo transcurrido. Si el motor visual
 falla, el análisis termina con la evidencia recogida y marca los pasos afectados para revisión.
 **Modo noche** cambia los colores de la interfaz durante la sesión.
 

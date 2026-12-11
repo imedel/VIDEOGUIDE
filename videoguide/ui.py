@@ -21,7 +21,7 @@ from .tools import ENGINE_ROOT, Cancelled, Job, ffplay
 
 FIELDS = [("title", "Título"), ("action", "Acción"), ("location", "Ubicación"),
           ("parameters", "Parámetros"), ("result", "Resultado"), ("pending", "Por verificar")]
-DOCUMENT = [("title", "Título"), ("objective", "Objetivo"), ("prerequisites", "Requisitos previos"),
+DOCUMENT = [("title", "Título"), ("software", "Software"), ("objective", "Objetivo"), ("prerequisites", "Requisitos previos"),
             ("checks", "Comprobación final")]
 VIDEOS = [("Vídeo", "*.mp4 *.mkv *.mov *.webm"), ("Todos los archivos", "*")]
 AUDIO_MODES = {
@@ -309,7 +309,9 @@ class App:
                           style="Primary.TButton" if primary else "TButton")
 
     def error(self, error):
-        messagebox.showerror("Vídeo a Guía", str(error), parent=self.root)
+        messagebox.showerror("Vídeo a Guía", str(error).strip() or
+                             f"No se pudo completar la operación ({type(error).__name__}).",
+                             parent=self.root)
 
     def ready(self):
         return self.project is not None and self.job is None
@@ -804,7 +806,10 @@ class App:
     def document(self):
         if not self.ready():
             return
-        result = Form(self.root, "Datos del documento", DOCUMENT, self.project.get("document")).result
+        metadata = self.project.get("document")
+        if not metadata.get("software"):
+            metadata["software"] = next((step["software"] for step in self.guide if step.get("software")), "")
+        result = Form(self.root, "Datos del documento", DOCUMENT, metadata).result
         if result and result["title"]:
             self.project.set("document", result)
             self.status.set("Datos del documento guardados.")
@@ -823,8 +828,7 @@ class App:
         content.pack(fill="both")
         fields = {}
         for label, key in (("Word editable (.docx)", "word"), ("PDF", "pdf"),
-                           ("Capturas", "images"), ("Marcas de tiempo", "times"),
-                           ("Puntos por verificar", "pending")):
+                           ("Capturas", "images"), ("Marcas de tiempo", "times")):
             fields[key] = tk.BooleanVar(value=True)
             ttk.Checkbutton(content, text=label, variable=fields[key]).pack(anchor="w", pady=4)
 
@@ -850,20 +854,28 @@ class App:
             window.destroy()
             options["language"] = self.project.get("guide_language", self.language.get())
             project, guide = self.project, self.guide
-            self.run_job(lambda job: export(project, base, metadata, guide, options, job),
-                         self.exported, "Generando documentos…")
+            def prepare(job):
+                warnings = []
+                paths, error = export(project, base, metadata, guide, options, job, warn=warnings.append)
+                return paths, error, warnings
+
+            self.run_job(prepare, self.exported, "Generando documentos…")
 
         self.button(content, "Elegir destino", begin, primary=True).pack(anchor="e", pady=(10, 0))
 
     def exported(self, result):
-        paths, error = result
+        paths, error, warnings = result
         files = "\n".join(str(path) for path in paths)
+        if warnings:
+            files += "\n\nCapturas omitidas · " + str(len(warnings)) + "\n"
+            files += "\n".join(warnings[:3])
         if error:
             self.status.set("La conversión a PDF falló. El Word se conservó.")
             self.error(f"{self.status.get()}\n{files}\n\n{error}")
         else:
             self.status.set(f"Archivos exportados · {len(paths)}")
-            messagebox.showinfo("Exportación", files, parent=self.root)
+            show = messagebox.showwarning if warnings else messagebox.showinfo
+            show("Exportación", files, parent=self.root)
 
     def close(self):
         if self.job:

@@ -54,13 +54,15 @@ class Workflow(unittest.TestCase):
             self.assertEqual(revised[1]["start"], 1)
             metadata = project.get("document")
             metadata["title"] = "Prueba de exportación"
+            first = project.path / steps[0]["images"][0]
+            first.write_bytes(b"corrupt image")
             options = {"word": True, "pdf": bool(shutil.which("soffice")), "images": True,
                        "times": True, "pending": False, "language": "es"}
             outputs, error = export(project, path / "Guía final", metadata, steps, options, Job())
             self.assertIsNone(error)
             document = Document(outputs[0])
             self.assertEqual(document.paragraphs[0].text, metadata["title"])
-            self.assertTrue(document.inline_shapes)
+            self.assertEqual(len(document.inline_shapes), sum(len(step["images"]) for step in steps))
             self.assertFalse(any("Por verificar" in item.text for item in document.paragraphs))
             if options["pdf"]:
                 pdf = outputs[1]

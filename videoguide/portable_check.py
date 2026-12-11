@@ -5,6 +5,7 @@ import traceback
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from docx import Document
 from PIL import Image, ImageDraw, ImageFont
 
 from .analysis import analyze, probe
@@ -60,11 +61,17 @@ def run_check(sample, report):
                 raise RuntimeError(f"Análisis visual de 30 s: estados {states}, progreso {events}. "
                                    f"Diagnóstico: {details}")
             messages.append("Vídeo mudo, 30 s con detalle normal: 4B y progreso de 0 a 100 % verificados.")
+            broken = project.path / steps[0]["images"][0]
+            broken.write_bytes(b"damaged image")
             paths, error = export(project, folder / "Guía final", project.get("document"), steps,
                                   {"word": True, "pdf": True, "images": True, "times": True,
-                                   "pending": True, "language": "es"}, job)
+                                   "pending": False, "language": "es"}, job)
             if error or len(paths) != 2 or paths[1].read_bytes()[:5] != b"%PDF-":
                 raise RuntimeError(error or "No se produjeron Word y PDF.")
+            doc = Document(paths[0])
+            if not doc.inline_shapes or any("Por verificar" in item.text for item in doc.paragraphs):
+                raise RuntimeError("Falló la recuperación de capturas o se exportaron notas internas.")
+            messages.append("Se recuperó la captura dañada y se exportaron imágenes en Word y PDF.")
             report.write_text("\n".join([*messages, "Verificación portátil completa.\n"]), encoding="utf-8")
     except Exception:
         report.write_text(traceback.format_exc(), encoding="utf-8")
