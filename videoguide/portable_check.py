@@ -54,7 +54,11 @@ def run_check(sample, report):
                     or sum(stage.startswith("Visión 4B") for _, stage in events) != 2
                     or not any(step.get("vision_state") == "draft" for step in steps)
                     or any(step.get("vision_state") == "fallback" for step in steps)):
-                raise RuntimeError(f"No se validó el análisis visual del vídeo de 30 s: {events}")
+                details = [file.read_text(encoding="utf-8") for file in
+                           project.path.glob("evidencia/*/*/*vision.txt")]
+                states = [step.get("vision_state") for step in steps]
+                raise RuntimeError(f"Análisis visual de 30 s: estados {states}, progreso {events}. "
+                                   f"Diagnóstico: {details}")
             messages.append("Vídeo mudo, 30 s con detalle normal: 4B y progreso de 0 a 100 % verificados.")
             paths, error = export(project, folder / "Guía final", project.get("document"), steps,
                                   {"word": True, "pdf": True, "images": True, "times": True,

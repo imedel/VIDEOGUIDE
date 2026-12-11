@@ -224,8 +224,16 @@ def vision_draft(project, step, profile, english, gpu, job, folder):
         f"Write in {'English' if english else 'Spanish'}. "
         "Evidence: " + json.dumps(notes, ensure_ascii=True)
     )
-    args = [engine, "-m", model, "--mmproj", projector, "-p", prompt, "-n", "220",
+    fields = ("title", "action", "location", "parameters", "result", "pending")
+    schema = json.dumps({
+        "type": "object",
+        "properties": {field: {"type": "string"} for field in fields},
+        "required": list(fields),
+        "additionalProperties": False,
+    }, separators=(",", ":"))
+    args = [engine, "-m", model, "--mmproj", projector, "-p", prompt, "-n", "260",
             "-c", "4096", "-t", str(min(4, os.cpu_count() or 1)), "--temp", "0.1",
+            "--seed", "42", "--json-schema", schema,
             "--image-max-tokens", "768", "--image", image_path]
     engine_error = None
     try:
@@ -244,7 +252,6 @@ def vision_draft(project, step, profile, english, gpu, job, folder):
             candidate, _ = decoder.raw_decode(decoded[match.start():])
         except ValueError:
             continue
-        fields = ("title", "action", "location", "parameters", "result", "pending")
         if not isinstance(candidate, dict) or not all(
             isinstance(candidate.get(key), str) and len(candidate[key]) <= 4000 for key in fields
         ) or not candidate["action"].strip():
@@ -268,6 +275,7 @@ def vision_draft(project, step, profile, english, gpu, job, folder):
         return {**step, **{key: candidate[key] for key in fields}}
     if engine_error:
         raise engine_error
+    (folder / "respuesta-vision.txt").write_text(decoded[-1200:], encoding="utf-8")
     step["vision_state"] = "invalid"
     step["pending"] += ("\nThe visual model returned an invalid draft." if english else
                         "\nEl modelo visual devolvió un borrador inválido.")
