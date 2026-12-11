@@ -53,3 +53,7 @@ python -m scripts.benchmark tutorial.mp4 --voice large-v3-turbo --vision 4b --mi
 ```
 
 La prueba de integración genera un vídeo sintético con frecuencia variable y verifica guardado, cancelación, reanudación, reanálisis y exportación. Con LibreOffice disponible también comprueba el PDF. El script de rendimiento mide tiempo y estima los picos de RAM y espacio del proyecto por muestreo. Las métricas del piloto requieren vídeos anotados por personas. Para el piloto, compara los mismos clips con y sin audio, mide el tiempo activo de revisión y valida por separado el ZIP en Windows 11 con una cuenta estándar, red desactivada y una ruta con tildes y espacios.
+
+### Descarga para Windows x64
+
+El flujo [ZIP portátil para Windows](https://github.com/imedel/VIDEOGUIDE/actions/workflows/portable-windows.yml) compila y comprueba el perfil CPU 4B. Abre la ejecución que terminó correctamente y descarga **VideoAGuia-Windows-x64-4B** desde **Artifacts**. GitHub pide iniciar sesión y conserva cada descarga durante 90 días. Extrae todo el ZIP a una carpeta escribible y abre `VideoAGuia.exe`. Incluye FFmpeg, Tesseract en español e inglés, Whisper large-v3-turbo Q5_0, Qwen3-VL 4B Q4_K_M con proyector Q8_0 y LibreOffice para Word y PDF.

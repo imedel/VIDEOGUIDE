@@ -1,0 +1,59 @@
+name: ZIP portátil para Windows
+on:
+  push:
+    branches: [main]
+    paths:
+      - app.py
+      - videoguide/**
+      - scripts/**
+      - requirements*.txt
+      - .github/workflows/portable-windows.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: videoguide-portable-windows
+  cancel-in-progress: true
+
+jobs:
+  portable:
+    runs-on: windows-2022
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+          cache: pip
+      - name: Descargar motores y modelos verificados
+        run: .\scripts\fetch-windows-engines.ps1 -Destination engines
+      - name: Compilar ejecutable portátil
+        run: .\scripts\build-portable.ps1 -EngineDirectory engines -Profile 4b -InventoryOnly
+      - name: Comprobar el flujo en Windows
+        shell: pwsh
+        run: |
+          $sample = Join-Path $env:RUNNER_TEMP 'jfk.wav'
+          $report = Join-Path $env:RUNNER_TEMP 'portable-check.txt'
+          curl.exe -fLsS --retry 4 -o $sample https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.8.3/samples/jfk.wav
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo obtener el clip de prueba.' }
+          $check = Start-Process .\dist\VideoAGuia\VideoAGuia.exe -ArgumentList "--portable-check `"$sample`" `"$report`"" -Wait -PassThru
+          if (Test-Path $report) { Get-Content -Raw $report }
+          if ($check.ExitCode -ne 0 -or -not (Test-Path $report)) {
+              throw "Falló la prueba portátil. Código de salida $($check.ExitCode)."
+          }
+      - name: Publicar ZIP de descarga
+        id: artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VideoAGuia-Windows-x64-4B
+          path: dist/VideoAGuia/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
+      - name: Mostrar enlace
+        shell: pwsh
+        run: |
+          '[Descargar VideoAGuia-Windows-x64-4B](${{ steps.artifact.outputs.artifact-url }})' >> $env:GITHUB_STEP_SUMMARY

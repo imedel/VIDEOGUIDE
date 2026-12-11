@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory=$true)][string]$EngineDirectory,
-    [ValidateSet("4b", "8b")][string]$Profile = "4b"
+    [ValidateSet("4b", "8b")][string]$Profile = "4b",
+    [switch]$InventoryOnly
 )
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
@@ -39,5 +40,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Falló PyInstaller.' }
 $dist = 'dist/VideoAGuia'
 Copy-Item -LiteralPath $enginePath -Destination (Join-Path $dist 'engines') -Recurse
 Copy-Item README.md, LICENSE -Destination $dist
-python scripts/archive.py $dist "dist/VideoAGuia-Windows-x64-$Profile.zip"
+if ($InventoryOnly) {
+    python scripts/archive.py $dist
+} else {
+    python scripts/archive.py $dist "dist/VideoAGuia-Windows-x64-$Profile.zip"
+}
 if ($LASTEXITCODE -ne 0) { throw 'Falló la creación del ZIP.' }
