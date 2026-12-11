@@ -80,15 +80,42 @@ try {
     Copy-Item "$licenses/tesseract.txt" "$licenses/qwen-apache-2.0.txt"
 
     $officeUrl = 'https://downloadarchive.documentfoundation.org/libreoffice/old/25.8.4.2/win/x86_64/LibreOffice_25.8.4.2_Win_x86-64.msi'
-    Get-Asset $officeUrl "$staging/office.msi" 'b2b23d91bda5ad6e97b38008b082060a55d2a3c7c269b2c0e78daca865133d48'
-    $installer = Start-Process msiexec.exe -ArgumentList "/a `"$staging/office.msi`" /qn TARGETDIR=`"$staging/extracted`"" -Wait -PassThru
-    if ($installer.ExitCode -ne 0) { throw "La extracción administrativa de LibreOffice falló ($($installer.ExitCode))." }
+    $msi = Join-Path $staging 'office.msi'
+    $extracted = Join-Path $staging 'extracted'
+    $msiLog = Join-Path $staging 'office-msi.log'
+    Get-Asset $officeUrl $msi 'b2b23d91bda5ad6e97b38008b082060a55d2a3c7c269b2c0e78daca865133d48'
+    $installer = Start-Process msiexec.exe -ArgumentList "/a `"$msi`" /qn TARGETDIR=`"$extracted`" /l*v `"$msiLog`"" -Wait -PassThru
+    if ($installer.ExitCode -notin @(0, 3010)) {
+        if (Test-Path $msiLog) { Get-Content $msiLog -Tail 35 }
+        throw "La extracción administrativa de LibreOffice falló ($($installer.ExitCode))."
+    }
     $soffice = Get-ChildItem "$staging/extracted" -Recurse -File -Filter 'soffice.exe' |
         Select-Object -First 1
     if (-not $soffice) { throw 'El MSI extraído no contiene soffice.exe.' }
     New-Item -ItemType Directory -Force $office | Out-Null
     Copy-Item -Path (Join-Path $soffice.Directory.Parent.FullName '*') -Destination $office -Recurse
     Get-Asset 'https://raw.githubusercontent.com/LibreOffice/core/libreoffice-25.8.4.2/COPYING' "$licenses/libreoffice.txt"
+
+    # Visual C++ app-local libraries used by the fixed upstream executables.
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+    $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    if (-not $vs) { throw 'El equipo de compilación necesita el redistribuible de Visual C++ para x64.' }
+    $redist = Get-ChildItem (Join-Path $vs 'VC/Redist/MSVC') -Directory |
+        Where-Object { Test-Path "$($_.FullName)/x64/Microsoft.VC143.CRT" } |
+        Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+    if (-not $redist) { throw 'Faltan las bibliotecas redistribuibles de Visual C++ x64.' }
+    $crt = Join-Path $redist.FullName 'x64/Microsoft.VC143.CRT'
+    $openmp = Join-Path $redist.FullName 'x64/Microsoft.VC143.OpenMP/vcomp140.dll'
+    foreach ($engine in @($whisper, $vision, "$office/program")) {
+        Copy-Item -Path "$crt/*.dll" -Destination $engine
+    }
+    Copy-Item $openmp -Destination $whisper
+    @'
+Microsoft Visual C++ Redistributable x64.
+Redistributable Code for Microsoft Visual Studio 2022.
+https://learn.microsoft.com/visualstudio/releases/2022/redistribution
+https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files
+'@ | Set-Content -Encoding utf8 "$licenses/visual-cpp.txt"
     @'
 Las fuentes se incluyen en la distribución oficial de LibreOffice. Consulta
 office/share/fonts y los avisos incluidos en LibreOffice. Sus fuentes
@@ -102,6 +129,7 @@ las indicadas en la documentación de cada familia.
         ocr = @{ version = '5.5.0.20241111 + tessdata_fast 4.1.0'; source = 'https://github.com/tesseract-ocr/tesseract/tree/5.5.0'; distribution = $ocrUrl; license = 'Apache-2.0'; notice = 'tesseract.txt' }
         vision = @{ version = 'llama.cpp b8070 + Qwen3-VL 4B Q4_K_M, proyector Q8_0'; source = 'https://github.com/ggml-org/llama.cpp/tree/b8070'; model = $qwen; license = 'MIT / Apache-2.0'; notice = 'llama.txt' }
         office = @{ version = '25.8.4.2 x64'; source = 'https://downloadarchive.documentfoundation.org/libreoffice/old/25.8.4.2/src/'; distribution = $officeUrl; license = 'MPL-2.0 / LGPL-3.0-or-later y dependencias'; notice = 'libreoffice.txt' }
+        runtime = @{ version = $redist.Name; source = 'https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist'; license = 'Microsoft Visual Studio 2022 Redistributable Code'; notice = 'visual-cpp.txt' }
         fonts = @{ version = 'Las incluidas en LibreOffice 25.8.4.2'; source = 'https://downloadarchive.documentfoundation.org/libreoffice/old/25.8.4.2/src/'; license = 'Según familia'; notice = 'fonts.txt' }
     } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 "$licenses/components.json"
 } finally {
