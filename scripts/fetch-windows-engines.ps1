@@ -64,10 +64,9 @@ try {
     Get-ChildItem "$staging/tesseract" -Recurse -File |
         Where-Object { $_.Name -eq 'tesseract.exe' -or $_.Extension -eq '.dll' } |
         Copy-Item -Destination $ocr
-    $tessdata = 'https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/a8ba5063ab8013372a20e300da0c97ee46b92b07'
-    foreach ($lang in @('eng', 'spa')) {
-        Get-Asset "$tessdata/$lang.traineddata" "$ocr/tessdata/$lang.traineddata"
-    }
+    $tessdata = 'https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/65727574dfcd264acbb0c3e07860e4e9e9b22185'
+    Get-Asset "$tessdata/eng.traineddata" "$ocr/tessdata/eng.traineddata" '7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2'
+    Get-Asset "$tessdata/spa.traineddata" "$ocr/tessdata/spa.traineddata" '6f2e04d02774a18f01bed44b1111f2cd7f3ba7ac9dc4373cd3f898a40ea6b464'
     Get-Asset 'https://raw.githubusercontent.com/tesseract-ocr/tesseract/5.5.0/LICENSE' "$licenses/tesseract.txt"
 
     $visionUrl = 'https://github.com/ggml-org/llama.cpp/releases/download/b8070/llama-b8070-bin-win-cpu-x64.zip'
