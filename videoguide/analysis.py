@@ -7,7 +7,7 @@ import re
 from PIL import Image, ImageChops
 
 from .project import timestamp
-from .screen import distance, inspect_screen, near_label, read_tsv, screen_fields, software_name
+from .screen import control_score, distance, inspect_screen, near_label, read_tsv, screen_fields, software_name
 from .tools import ENGINE_ROOT, ToolError, executable, ffmpeg, ffprobe
 
 
@@ -176,13 +176,15 @@ def audio_evidence(project, info, start, end, folder, config, job):
             args += ["--vad", "-vm", vad]
         run_inference(job, args, config.get("gpu"), [], ["-ng"])
         result = json.loads(transcribed.with_suffix(".json").read_text(encoding="utf-8"))
+        language = result.get("result", {}).get("language", "")
         segments = []
         for segment in result["transcription"]:
             begin = max(start, start + segment["offsets"]["from"] / 1000)
             finish = min(end, start + segment["offsets"]["to"] / 1000)
             if finish > begin and segment["text"].strip():
-                segments.append(evidence(project, None, begin, finish,
-                                         "Voz (automática)", segment["text"].strip()))
+                item = evidence(project, None, begin, finish, "Voz (automática)", segment["text"].strip())
+                item["language"] = language
+                segments.append(item)
         return ("voice_candidate" if segments else "no_voice_detected"), segments
     finally:
         wav.unlink(missing_ok=True)
@@ -407,39 +409,48 @@ def group_steps(begin, end, observations, changes, config, status):
         after = max(changing, key=lambda item: (item.get("interaction", False), item["change_score"]),
                     default=screens[-1] if screens else None)
         before = next((item for item in reversed(screens) if after and item["start"] < after["start"]), None)
+        target_frames = [item for item in screens if control_score(item.get("target", "")) == 2]
+        target_frame = max(target_frames, key=lambda item: (
+            any(0 < change["start"] - item["start"] <= 1.8 for change in changing),
+            bool(item.get("pointer")), -item["start"],
+        ), default=None)
+        if target_frame:
+            followup = [item for item in changing if 0 < item["start"] - target_frame["start"] <= 2.2]
+            if followup:
+                before = target_frame
+                after = max(followup, key=lambda item: item["change_score"])
         chosen = [item for item in (before, after) if item]
         pending = ""
         if config["kind"] == "camera":
             pending = ("Check for actions hidden or out of frame." if english else
                        "Comprueba si hay acciones ocultas o fuera de plano.")
-        spoken = [item["text"] for item in supporting
+        speech = [item for item in supporting
                   if item["kind"].startswith(("Voz", "Subtítulo")) and item["text"]]
+        spoken = [item["text"] for item in speech]
         screen_text = (after or {}).get("text", "")
         reference_lines = set((before or {}).get("text", "").splitlines())
         changes_text = [line for line in screen_text.splitlines() if line not in reference_lines]
-        prior_target = (before or {}).get("target", "")
-        target = prior_target or (after or {}).get("target", "")
+        target = (target_frame or {}).get("target", "")
         params = screen_fields(after or {}, changes_text)
         title = ("Screen change" if english else "Cambio en pantalla") if changing else (
             "Observe the displayed screen" if english else "Observa la pantalla mostrada")
         action = ""
-        if target and changing:
+        if target:
             title = target
-            action = (f"Locate {target} in the interface." if english else
+            action = (f"Locate «{target}» in the interface." if english else
                       f"Localiza «{target}» en la interfaz.")
-        elif spoken:
-            action = " ".join(" ".join(text.split()) for text in dict.fromkeys(spoken))
+            if changing and target.casefold() in " ".join(spoken).casefold() and re.search(
+                r"\b(click|clic|klick|klicke|klicken)\b", " ".join(spoken), re.IGNORECASE
+            ):
+                action = f"Click «{target}»." if english else f"Haz clic en «{target}»."
+        elif speech:
+            matched_voice = [item["text"] for item in speech if item.get("language") == config["language"]]
+            action = " ".join(" ".join(text.split()) for text in dict.fromkeys(matched_voice))
             if action and action[-1] not in ".?!":
                 action += "."
-        elif not changing and not screens:
-            action = ""
-        elif changes_text:
-            action = (f"Locate {changes_text[0]} on the screen." if english else
-                      f"Localiza «{changes_text[0]}» en la pantalla.")
-        result = " · ".join(changes_text[:3]) if changing else ""
-        if target and before and before.get("pointer") and after and after.get("interaction"):
-            action = (f"Move the pointer to «{target}» before checking the screen change." if english else
-                      f"Sitúa el puntero sobre «{target}» y observa el cambio en pantalla.")
+        meaningful_lines = [line for line in changes_text
+                            if control_score(line) == 2 and len(line.split()) >= 2]
+        result = " · ".join(meaningful_lines[:2]) if changing and target else ""
         if spoken and screens:
             audio_values = numeric_values(" ".join(spoken))
             screen_values = numeric_values(screen_text)
@@ -511,13 +522,13 @@ def analyze(project, config, job, notify=lambda message: None, *, progress=lambd
         voice_resources(config["voice"])
     if config["vision"] != "off":
         vision_resources(config["vision"])
-    key = hashlib.sha256(json.dumps([6, stamp, config], sort_keys=True).encode()).hexdigest()[:24]
+    key = hashlib.sha256(json.dumps([7, stamp, config], sort_keys=True).encode()).hexdigest()[:24]
     all_steps = []
     subtitles = None
     visual_failed = False
     chunk = start
     while chunk < end:
-        limit = min(chunk + 20, end)
+        limit = end if end - chunk < 21 else chunk + 20
         job.checkpoint()
 
         def stage(fraction, label):

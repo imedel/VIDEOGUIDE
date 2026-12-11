@@ -1,12 +1,31 @@
 import hashlib
 import json
+import shutil
 import sys
 import zipfile
+from importlib.metadata import distribution
 from pathlib import Path
+
+
+def copy_vision_notices(directory):
+    destination = directory / "engines" / "licenses"
+    if not destination.is_dir():
+        return
+    for name in ("opencv-python-headless", "numpy"):
+        package = distribution(name)
+        for file in package.files or []:
+            if "license" not in file.name.lower():
+                continue
+            original = package.locate_file(file)
+            if original.is_file():
+                target = destination / name / file
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(original, target)
 
 
 def main():
     directory = Path(sys.argv[1])
+    copy_vision_notices(directory)
     inventory = directory / "SHA256.json"
     hashes = {}
     for file in sorted(directory.rglob("*")):

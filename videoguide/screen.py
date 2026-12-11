@@ -160,6 +160,22 @@ def read_tsv(output, crop):
     return "\n".join(row["text"] for row in result), result
 
 
+CONTROL = re.compile(
+    r"\b(edit|save|preview|open|select|apply|cancel|close|insert|add|next|browse|search|"
+    r"preferences|settings|export|import|sign in|log in|watch|view|undo|"
+    r"editar|guardar|vista previa|abrir|seleccionar|aplicar|cancelar|cerrar|añadir|aceptar|"
+    r"ajustes|exportar|importar|buscar|ejecutar|"
+    r"bearbeiten|beobachten|beobachtungsliste|speichern|vorschau|öffnen|"
+    r"einstellungen|suchen|anmelden|abbrechen)\b", re.IGNORECASE,
+)
+
+
+def control_score(text):
+    if not text or len(text) > 46 or len(text.split()) > 6 or not any(c.isalpha() for c in text):
+        return 0
+    return 2 if CONTROL.search(text) else 1
+
+
 def near_label(point, rows):
     x, y = point
 
@@ -167,8 +183,10 @@ def near_label(point, rows):
         left, top, right, bottom = row["box"]
         return distance(point, (min(max(x, left), right), min(max(y, top), bottom)))
 
-    row = min(rows, key=gap, default=None)
-    return row["text"] if row and gap(row) <= 0.045 else ""
+    candidates = [row for row in rows if control_score(row["text"]) and gap(row) <= 0.035]
+    row = min(candidates, key=lambda row: (gap(row) - 0.015 * control_score(row["text"])),
+              default=None)
+    return row["text"] if row and (control_score(row["text"]) > 1 or gap(row) <= 0.012) else ""
 
 
 def software_name(screens):
@@ -182,11 +200,11 @@ def software_name(screens):
 
 
 def screen_fields(frame, changed):
-    pairs = visible_fields(changed or frame.get("text", "").splitlines())
+    pairs = visible_fields(changed)
     rows = frame.get("lines", [])
     for label in rows:
         text = label["text"].strip()
-        if not text.endswith(":") or len(text) > 40:
+        if not text.endswith(":") or len(text) > 40 or text not in changed:
             continue
         _, top, right, bottom = label["box"]
         candidates = [row for row in rows
@@ -203,7 +221,7 @@ def visible_fields(lines):
     pairs = []
     for text in lines:
         match = FIELD.fullmatch(text.strip())
-        if (match and len(match[2]) <= 70 and not match[2].startswith(("//", "/"))
+        if (match and len(match[2]) <= 70 and re.search(r"\d", match[2]) and not match[2].startswith(("//", "/"))
                 and match[1].casefold() not in ("http", "https", "ftp", "file")):
             pairs.append(f"{match[1].strip()}: {match[2]}")
     return list(dict.fromkeys(pairs))[:5]
