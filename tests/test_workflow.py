@@ -3,13 +3,14 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from docx import Document
 
 from videoguide.analysis import analyze, probe
 from videoguide.export import export
 from videoguide.project import Project, replace_interval
-from videoguide.tools import Cancelled, Job
+from videoguide.tools import Cancelled, Job, ToolError
 
 
 class Workflow(unittest.TestCase):
@@ -72,6 +73,41 @@ class Workflow(unittest.TestCase):
                 self.assertIsNone(error)
                 self.assertEqual([item.suffix for item in paths], [".pdf"])
                 self.assertFalse((path / "Solo PDF.docx").exists())
+
+
+    @unittest.skipUnless(all(shutil.which(x) for x in ("ffmpeg", "ffprobe")), "FFmpeg missing")
+    def test_silent_preset_and_visual_crash_keep_a_complete_guide(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)
+            video = path / "screen.mp4"
+            subprocess.run(
+                ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=176x100:rate=8",
+                 "-f", "lavfi", "-i", "sine=frequency=600", "-t", "30", "-c:v", "mpeg4",
+                 "-threads", "1", "-c:a", "aac", video],
+                check=True,
+            )
+            project = Project.create(path / "guide.vgproj", video)
+            config = {"start": 0, "end": 30, "kind": "screen", "language": "es", "detail": "normal",
+                      "crop": None, "ocr": "off", "voice": "large-v3-turbo", "vision": "4b",
+                      "audio_mode": "silent"}
+            events = []
+
+            with (patch("videoguide.analysis.vision_resources"),
+                  patch("videoguide.analysis.voice_resources") as whisper,
+                  patch("videoguide.analysis.vision_draft") as vision):
+                vision.side_effect = ToolError("llama-mtmd-cli.exe", 3221226356, b"", b"heap corruption")
+                steps = analyze(project, config, Job(),
+                                progress=lambda percent, stage: events.append((percent, stage)))
+                whisper.assert_not_called()
+                vision.assert_called_once()
+
+            self.assertEqual((steps[0]["start"], steps[-1]["end"]), (0, 30))
+            self.assertTrue(any(step.get("vision_state") == "fallback" for step in steps))
+            self.assertTrue(all(step["audio"] == "Audio desactivado" for step in steps))
+            self.assertTrue(any(step["images"] for step in steps))
+            percentages = [percent for percent, _ in events]
+            self.assertEqual(percentages, sorted(percentages))
+            self.assertEqual((percentages[0], percentages[-1]), (0, 100))
 
 
 if __name__ == "__main__":

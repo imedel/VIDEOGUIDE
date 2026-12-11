@@ -33,7 +33,8 @@ def run_check(sample, report):
             project = Project.create(folder / "Mi guía.vgproj", video)
             config = {"start": 0, "end": info["duration"], "kind": "screen", "language": "es",
                       "detail": "low", "crop": None, "ocr": "spa+eng",
-                      "voice": "large-v3-turbo", "vision": "4b", "gpu": False}
+                      "voice": "large-v3-turbo", "vision": "off", "gpu": False,
+                      "audio_mode": "speech"}
             messages = []
             steps = analyze(project, config, job, messages.append)
             records = [item for step in steps for item in step["evidence"]]
@@ -41,6 +42,20 @@ def run_check(sample, report):
                 raise RuntimeError("El OCR no leyó la etiqueta de prueba.")
             if not any(item["kind"] == "Voz (automática)" and item["text"] for item in records):
                 raise RuntimeError("Whisper no transcribió el audio de prueba.")
+            silent = folder / "Vídeo mudo.mp4"
+            job.run([ffmpeg(), "-v", "error", "-loop", "1", "-i", image, "-an", "-t", "30",
+                     "-vf", "scale=1920:1080,format=yuv420p", "-c:v", "mpeg4", "-threads", "1", silent])
+            project = Project.create(folder / "Guía de vídeo mudo.vgproj", silent)
+            events = []
+            steps = analyze(project, {**config, "end": 30, "audio_mode": "silent",
+                                      "vision": "4b", "detail": "normal"}, job,
+                            progress=lambda percent, stage: events.append((percent, stage)))
+            if (events[0][0] != 0 or events[-1][0] != 100
+                    or sum(stage.startswith("Visión 4B") for _, stage in events) != 2
+                    or not any(step.get("vision_state") == "draft" for step in steps)
+                    or any(step.get("vision_state") == "fallback" for step in steps)):
+                raise RuntimeError(f"No se validó el análisis visual del vídeo de 30 s: {events}")
+            messages.append("Vídeo mudo, 30 s con detalle normal: 4B y progreso de 0 a 100 % verificados.")
             paths, error = export(project, folder / "Guía final", project.get("document"), steps,
                                   {"word": True, "pdf": True, "images": True, "times": True,
                                    "pending": True, "language": "es"}, job)

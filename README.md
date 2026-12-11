@@ -19,6 +19,15 @@ python app.py
 
 Conserva el vídeo en su ruta original. La carpeta `.vgproj` contiene SQLite y las imágenes de evidencia. Para archivar el proyecto, conserva la carpeta completa junto con el vídeo original. Cada conjunto distinto de parámetros puede dejar evidencia adicional en disco.
 
+
+En **Audio**, elige **Detectar**, **Con narración**, **Sin audio** o **Música / sin narración**.
+Los dos últimos omiten Whisper. Con **Visión** en **auto**, se prioriza la narración o los
+subtítulos cuando aportan texto. Con detalle normal o bajo, 4B analiza como máximo una
+captura representativa por bloque de 20 segundos. Los demás pasos conservan las capturas
+y el OCR. La barra indica el porcentaje del flujo y el tiempo transcurrido. Si el motor visual
+falla, el análisis termina con la evidencia recogida y marca los pasos afectados para revisión.
+**Modo noche** cambia los colores de la interfaz durante la sesión.
+
 ## Compilar una distribución portátil
 
 En Windows 11 x64, prepara los siguientes recursos en una carpeta `engines/`. Incluye los DLL que requiera cada ejecutable y configura los binarios para que funcionen sin instalaciones de usuario final.

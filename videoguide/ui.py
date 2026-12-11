@@ -4,6 +4,7 @@ import re
 import subprocess
 import tempfile
 import threading
+import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, font, messagebox, simpledialog, ttk
@@ -23,10 +24,20 @@ FIELDS = [("title", "Título"), ("action", "Acción"), ("location", "Ubicación"
 DOCUMENT = [("title", "Título"), ("objective", "Objetivo"), ("prerequisites", "Requisitos previos"),
             ("checks", "Comprobación final")]
 VIDEOS = [("Vídeo", "*.mp4 *.mkv *.mov *.webm"), ("Todos los archivos", "*")]
-BG = "#eaf0f3"
-INK = "#14323d"
-MUTED = "#496470"
-ACCENT = "#00695e"
+AUDIO_MODES = {
+    "Detectar": "auto",
+    "Con narración": "speech",
+    "Sin audio": "silent",
+    "Música / sin narración": "music",
+}
+PALETTES = {
+    False: dict(bg="#eaf0f3", surface="#ffffff", button="#e0e9ed", ink="#14323d",
+                muted="#496470", accent="#00695e", hover="#00564d", border="#b9c9cf",
+                selected="#c5e5e0", pending="#805116"),
+    True: dict(bg="#172229", surface="#202e37", button="#293b45", ink="#e9f1f3",
+               muted="#adc3cc", accent="#08786d", hover="#05685e", border="#445964",
+               selected="#315753", pending="#ffd191"),
+}
 
 
 def parse_time(value):
@@ -76,8 +87,9 @@ class App:
         root.title("Vídeo a Guía")
         root.geometry("1220x820")
         root.minsize(1000, 710)
-        root.configure(background=BG)
         root.protocol("WM_DELETE_WINDOW", self.close)
+        self.night = tk.BooleanVar(value=False)
+        self.analysis_started = None
         self.project = None
         self.job = None
         self.player = None
@@ -98,8 +110,11 @@ class App:
         self.detail = tk.StringVar(value="normal")
         self.kind = tk.StringVar(value="screen")
         self.ocr = tk.StringVar(value="spa+eng" if (ENGINE_ROOT / "ocr/tessdata/spa.traineddata").is_file() else "eng")
-        self.voice = tk.StringVar(value=self.default_profile(voice_resources, ("large-v3-turbo", "large-v3")))
-        self.vision = tk.StringVar(value=self.default_profile(vision_resources, ("4b", "8b")))
+        self.audio = tk.StringVar(value="Detectar")
+        self.voice = tk.StringVar(value="auto")
+        self.vision = tk.StringVar(value="auto")
+        self.progress_value = tk.DoubleVar(value=0)
+        self.progress_label = tk.StringVar(value="")
         self.pending_first = tk.BooleanVar(value=True)
         self.gpu = tk.BooleanVar(value=False)
         self.crop = tk.StringVar()
@@ -116,30 +131,70 @@ class App:
                 continue
         return "off"
 
+    def apply_theme(self):
+        palette = PALETTES[self.night.get()]
+        style = ttk.Style(self.root)
+        style.configure(".", background=palette["bg"], foreground=palette["ink"],
+                        bordercolor=palette["border"], lightcolor=palette["border"],
+                        darkcolor=palette["border"], troughcolor=palette["bg"],
+                        selectbackground=palette["selected"], selectforeground=palette["ink"],
+                        fieldbackground=palette["surface"], arrowcolor=palette["ink"],
+                        insertcolor=palette["ink"])
+        style.configure("Muted.TLabel", foreground=palette["muted"])
+        style.configure("TButton", background=palette["button"])
+        style.map("TButton", background=[("active", palette["selected"])])
+        style.configure("Primary.TButton", background=palette["accent"], foreground="white")
+        style.map("Primary.TButton", background=[("active", palette["hover"])])
+        style.configure("Treeview", background=palette["surface"], fieldbackground=palette["surface"])
+        style.map("Treeview", background=[("selected", palette["selected"])],
+                  foreground=[("selected", palette["ink"])])
+        style.configure("Treeview.Heading", background=palette["button"])
+        style.map("Treeview.Heading", background=[("active", palette["selected"])])
+        style.map("TCombobox", fieldbackground=[("readonly", palette["surface"])],
+                  foreground=[("readonly", palette["ink"]), ("disabled", palette["muted"])])
+        style.configure("Horizontal.TProgressbar", background=palette["accent"],
+                        lightcolor=palette["accent"], darkcolor=palette["accent"])
+        self.root.configure(background=palette["bg"])
+        for widget_class in ("Text", "Listbox"):
+            for option, color in (("background", "surface"), ("foreground", "ink"),
+                                  ("selectBackground", "selected"), ("selectForeground", "ink")):
+                self.root.option_add(f"*{widget_class}.{option}", palette[color])
+        self.root.option_add("*Text.insertBackground", palette["ink"])
+        self.root.option_add("*Toplevel.background", palette["bg"])
+        # Tk's combobox popup is a native Tk listbox created separately from ttk.
+        for menu in self.menus:
+            popup = self.root.tk.call("ttk::combobox::PopdownWindow", str(menu))
+            self.root.tk.call(f"{popup}.f.l", "configure",
+                              "-background", palette["surface"], "-foreground", palette["ink"],
+                              "-selectbackground", palette["selected"], "-selectforeground", palette["ink"])
+        self.notes.configure(background=palette["surface"], foreground=palette["ink"],
+                             selectbackground=palette["selected"], selectforeground=palette["ink"])
+        self.tree.tag_configure("pending", foreground=palette["pending"])
+
+    def update_audio_controls(self, event=None):
+        no_track = self.project is not None and self.info["audio_index"] is None
+        enabled = AUDIO_MODES[self.audio.get()] not in ("silent", "music") and not no_track
+        self.voice_menu.configure(state="readonly" if enabled else "disabled")
+
     def build(self):
         style = ttk.Style(self.root)
         style.theme_use("clam")
         face = font.nametofont("TkDefaultFont", root=self.root).actual("family")
         style.configure(".", font=(face, 10))
         style.configure("TButton", padding=(9, 5))
-        style.map("Treeview", background=[("selected", "#c5e5e0")], foreground=[("selected", INK)])
-        style.configure("TFrame", background=BG)
-        style.configure("TLabel", background=BG, foreground=INK)
-        style.configure("TLabelFrame", background=BG, foreground=INK)
-        style.configure("TLabelFrame.Label", background=BG, foreground=INK)
-        style.configure("TCheckbutton", background=BG, foreground=INK)
-        style.configure("Primary.TButton", background=ACCENT, foreground="white", padding=(13, 6))
-        style.map("Primary.TButton", background=[("active", "#00564d"), ("disabled", "#66817e")])
-        style.configure("Treeview", rowheight=27, fieldbackground="#ffffff", foreground=INK)
-        style.configure("Treeview.Heading", foreground=INK)
+        style.configure("Primary.TButton", padding=(13, 6))
+        style.configure("Treeview", rowheight=27)
+        self.menus = []
         shell = ttk.Frame(self.root, padding=(22, 14))
         shell.pack(fill="both", expand=True)
         header = ttk.Frame(shell)
         header.pack(fill="x")
         ttk.Label(header, text="Vídeo a Guía", font=(face, 23, "bold")).pack(side="left")
+        ttk.Checkbutton(header, text="Modo noche", variable=self.night,
+                        command=self.apply_theme).pack(side="right", padx=(12, 0))
         self.button(header, "Abrir proyecto", self.open_project).pack(side="right", padx=(8, 0))
         self.button(header, "Nuevo vídeo", self.new_project, primary=True).pack(side="right")
-        source = ttk.Label(shell, textvariable=self.source, foreground=MUTED, padding=(0, 4))
+        source = ttk.Label(shell, textvariable=self.source, style="Muted.TLabel", padding=(0, 4))
         source.pack(fill="x")
         if self.root.TkdndVersion:
             for widget in (self.root, source):
@@ -153,19 +208,25 @@ class App:
             ("Tipo", self.kind, ("screen", "camera")),
             ("Detalle", self.detail, ("low", "normal", "high")),
             ("Idioma OCR", self.ocr, ("spa+eng", "spa", "eng", "off")),
-            ("Whisper", self.voice, ("off", "large-v3-turbo", "large-v3")),
-            ("Visión", self.vision, ("off", "4b", "8b")),
+            ("Whisper", self.voice, ("auto", "off", "large-v3-turbo", "large-v3")),
+            ("Visión", self.vision, ("auto", "off", "4b", "8b")),
+            ("Audio", self.audio, tuple(AUDIO_MODES)),
         ]
         for index, (label, variable, values) in enumerate(fields):
-            row, col = divmod(index, 3)
+            row, col = divmod(index, 4)
             ttk.Label(config, text=label).grid(row=row, column=col * 2, padx=(0, 4), pady=2, sticky="w")
             menu = ttk.Combobox(config, width=max(7, len(max(values, key=len))), values=values,
                                 textvariable=variable, state="readonly")
             menu.grid(row=row, column=col * 2 + 1, padx=(0, 12), sticky="w")
+            self.menus.append(menu)
+            if variable is self.audio:
+                menu.bind("<<ComboboxSelected>>", self.update_audio_controls)
+            if variable is self.voice:
+                self.voice_menu = menu
         ttk.Checkbutton(config, text="GPU si disponible", variable=self.gpu).grid(
-            row=0, column=6, rowspan=2, padx=(8, 0), sticky="w")
+            row=1, column=6, columnspan=2, sticky="w")
         settings = ttk.Frame(config)
-        settings.grid(row=2, column=0, columnspan=7, sticky="ew", pady=(8, 0))
+        settings.grid(row=2, column=0, columnspan=8, sticky="ew", pady=(8, 0))
         ttk.Label(settings, text="Desde / hasta").pack(side="left", padx=(0, 6))
         for value in (self.range_start, self.range_end):
             ttk.Entry(settings, width=12, textvariable=value).pack(side="left", padx=(0, 6))
@@ -212,7 +273,6 @@ class App:
         self.tree.heading("title", text="Paso")
         self.tree.column("time", width=104, stretch=False)
         self.tree.column("title", width=295)
-        self.tree.tag_configure("pending", foreground="#805116")
         scroll = ttk.Scrollbar(table, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll.set)
         self.tree.pack(side="left", expand=True, fill="both")
@@ -229,16 +289,19 @@ class App:
         self.evidence_list = ttk.Combobox(right, state="readonly")
         self.evidence_list.pack(fill="x", pady=4)
         self.evidence_list.bind("<<ComboboxSelected>>", self.show_evidence)
+        self.menus.append(self.evidence_list)
         self.notes = tk.Text(right, wrap="word", height=6, font=(face, 10),
-                             relief="flat", padx=8, pady=6, foreground=INK)
+                             relief="flat", padx=8, pady=6)
         self.notes.pack(fill="both", expand=True)
         self.notes.configure(state="disabled")
         foot = ttk.Frame(shell)
         foot.pack(fill="x", pady=(12, 0))
         self.button(foot, "Exportar Word / PDF", self.export_dialog, primary=True).pack(side="right")
-        self.progress = ttk.Progressbar(foot, mode="indeterminate", length=90)
-        self.progress.pack(side="left", padx=(0, 10))
-        ttk.Label(foot, textvariable=self.status, foreground=MUTED).pack(side="left", fill="x", expand=True)
+        self.progress = ttk.Progressbar(foot, mode="determinate", length=150, variable=self.progress_value)
+        self.progress.pack(side="left")
+        ttk.Label(foot, textvariable=self.progress_label, width=17).pack(side="left", padx=(8, 5))
+        ttk.Label(foot, textvariable=self.status, style="Muted.TLabel").pack(side="left", fill="x", expand=True)
+        self.apply_theme()
 
     @staticmethod
     def button(parent, label, action, primary=False):
@@ -304,6 +367,11 @@ class App:
         for key in ("language", "kind", "detail", "ocr", "voice", "vision"):
             if key in config:
                 getattr(self, key).set(config[key])
+        audio_mode = config.get("audio_mode", "silent" if info["audio_index"] is None else "auto")
+        self.audio.set(next(label for label, mode in AUDIO_MODES.items() if mode == audio_mode))
+        self.update_audio_controls()
+        self.progress_value.set(0)
+        self.progress_label.set("")
         self.gpu.set(config.get("gpu", False))
         self.crop.set(",".join(f"{part * 100:g}" for part in config.get("crop") or []))
         self.range_start.set(str(config.get("start", 0)))
@@ -313,10 +381,15 @@ class App:
         if not self.guide:
             self.seek_time(0)
 
-    def run_job(self, worker, complete, initial):
+    def run_job(self, worker, complete, initial, *, analysis=False):
         self.job = Job()
         self.status.set(initial)
-        self.progress.start(12)
+        self.progress_value.set(0)
+        self.progress_label.set("")
+        self.analysis_started = time.monotonic() if analysis else None
+        self.progress.configure(mode="determinate" if analysis else "indeterminate")
+        if not analysis:
+            self.progress.start(12)
 
         def run():
             try:
@@ -337,6 +410,11 @@ class App:
                 break
             if kind == "status":
                 self.status.set(payload[0])
+            elif kind == "analysis_progress":
+                percent, stage = payload
+                self.progress_value.set(percent)
+                if self.job and not self.job.paused.is_set():
+                    self.status.set(stage)
             elif kind == "preview":
                 if payload[0] == self.preview_id:
                     self.show_image(payload[1])
@@ -345,7 +423,12 @@ class App:
                     self.canvas.itemconfigure(self.canvas_text, text="Vista previa no disponible.")
                     self.canvas.delete("photo")
             else:
-                self.progress.stop()
+                if self.analysis_started is not None:
+                    self.show_analysis_progress()
+                    self.analysis_started = None
+                else:
+                    self.progress.stop()
+                    self.progress_value.set(0)
                 self.job = None
                 if kind == "done":
                     complete, result = payload
@@ -358,7 +441,14 @@ class App:
                 else:
                     self.status.set("La operación se interrumpió.")
                     self.error(payload[0])
+        if self.analysis_started is not None:
+            self.show_analysis_progress()
         self.root.after(100, self.poll)
+
+    def show_analysis_progress(self):
+        elapsed = int(time.monotonic() - self.analysis_started)
+        minutes, seconds = divmod(elapsed, 60)
+        self.progress_label.set(f"{int(self.progress_value.get())}%  ·  {minutes:02}:{seconds:02}")
 
     def start_analysis(self):
         if not self.ready():
@@ -372,14 +462,25 @@ class App:
                 raise ValueError("Recorte OCR: introduce izquierda,arriba,derecha,abajo en porcentajes. Ejemplo: 10,20,90,80.")
             config = {key: getattr(self, key).get() for key in
                       ("language", "kind", "detail", "ocr", "voice", "vision")}
-            config.update(start=start, end=end, crop=crop, gpu=self.gpu.get())
+            config.update(start=start, end=end, crop=crop, gpu=self.gpu.get(),
+                          audio_mode=AUDIO_MODES[self.audio.get()])
         except ValueError as error:
             self.error(error)
             return
         project = self.project
         project.set("analysis_settings", config)
-        self.run_job(lambda job: analyze(project, config, job, lambda text: self.events.put(("status", text))),
-                     lambda result: self.apply_analysis(config, result), "Inspeccionando vídeo…")
+        effective = {**config, "vision_auto": config["vision"] == "auto"}
+        if config["audio_mode"] in ("silent", "music") or self.info["audio_index"] is None:
+            effective["voice"] = "off"
+        elif config["voice"] == "auto":
+            effective["voice"] = self.default_profile(voice_resources, ("large-v3-turbo", "large-v3"))
+        if config["vision"] == "auto":
+            effective["vision"] = self.default_profile(vision_resources, ("4b", "8b"))
+        self.run_job(
+            lambda job: analyze(project, effective, job, progress=lambda percent, stage:
+                                self.events.put(("analysis_progress", percent, stage))),
+            lambda result: self.apply_analysis(config, result), "Inspeccionando vídeo…", analysis=True,
+        )
 
     def apply_analysis(self, config, steps):
         old = [step for step in self.guide if step["start"] < config["end"] and step["end"] > config["start"]]
@@ -390,7 +491,10 @@ class App:
         self.save(language=config["language"])
         count = len(self.guide)
         label = "paso" if count == 1 else "pasos"
-        self.status.set(f"Análisis completo · {count} {label} para revisar.")
+        if any(step.get("vision_state") == "fallback" for step in steps):
+            self.status.set(f"Análisis completo · {count} {label}. Se conservó la evidencia tras un fallo de visión.")
+        else:
+            self.status.set(f"Análisis completo · {count} {label} para revisar.")
 
     def compare(self, old, new):
         window = tk.Toplevel(self.root)
