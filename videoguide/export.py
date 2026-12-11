@@ -90,7 +90,9 @@ def build_docx(project, metadata, steps, path, options, job, warn):
         doc.add_heading(label[2], 1)
         doc.add_paragraph(clean(metadata["prerequisites"]))
     doc.add_heading(label[3], 1)
-    for index, step in enumerate(steps, 1):
+    actionable = [step for step in steps if any(step.get(key, "").strip()
+                                               for key in ("action", "parameters", "result"))]
+    for index, step in enumerate(actionable or steps, 1):
         doc.add_heading(f"{index}. {clean(step['title'])}", 2)
         if options["times"]:
             doc.add_paragraph(f"{timestamp(step['start'])} – {timestamp(step['end'])}")

@@ -204,7 +204,8 @@ def screen_fields(frame, changed):
     rows = frame.get("lines", [])
     for label in rows:
         text = label["text"].strip()
-        if not text.endswith(":") or len(text) > 40 or text not in changed:
+        if (not text.endswith(":") or len(text) > 40 or text not in changed
+                or sum(character.isalpha() for character in text) < 2):
             continue
         _, top, right, bottom = label["box"]
         candidates = [row for row in rows
@@ -221,7 +222,8 @@ def visible_fields(lines):
     pairs = []
     for text in lines:
         match = FIELD.fullmatch(text.strip())
-        if (match and len(match[2]) <= 70 and re.search(r"\d", match[2]) and not match[2].startswith(("//", "/"))
+        if (match and len(match[2]) <= 70 and re.search(r"\d", match[2])
+                and sum(character.isalpha() for character in match[1]) >= 2 and not match[2].startswith(("//", "/"))
                 and match[1].casefold() not in ("http", "https", "ftp", "file")):
             pairs.append(f"{match[1].strip()}: {match[2]}")
     return list(dict.fromkeys(pairs))[:5]

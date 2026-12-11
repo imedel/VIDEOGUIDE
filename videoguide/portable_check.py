@@ -61,7 +61,8 @@ def run_check(sample, report):
                 raise RuntimeError(f"Análisis visual de 30 s: estados {states}, progreso {events}. "
                                    f"Diagnóstico: {details}")
             messages.append("Vídeo mudo, 30 s con detalle normal: 4B y progreso de 0 a 100 % verificados.")
-            broken = project.path / steps[0]["images"][0]
+            broken_step = next(step for step in steps if step["action"] and step["images"])
+            broken = project.path / broken_step["images"][0]
             broken.write_bytes(b"damaged image")
             paths, error = export(project, folder / "Guía final", project.get("document"), steps,
                                   {"word": True, "pdf": True, "images": True, "times": True,
