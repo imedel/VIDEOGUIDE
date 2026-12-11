@@ -224,42 +224,40 @@ def vision_draft(project, step, profile, english, gpu, job, folder):
     for tile in tiles:
         sheet.paste(tile, (0, offset))
         offset += tile.height + 10
-    sheet.save(image_path, quality=89)
-    voice = [item["text"][:420] for item in step["evidence"]
-             if item["kind"].startswith(("Voz", "Subtítulo")) and item["text"]][:3]
+    sheet.thumbnail((560, 660), Image.Resampling.LANCZOS)
+    sheet.save(image_path, quality=88)
+    voice = [item["text"][:260] for item in step["evidence"]
+             if item["kind"].startswith(("Voz", "Subtítulo")) and item["text"]][:2]
     screen = [short_screen_text(item) for item in selected[:2]]
     prompt = (
-        "Write one reproducible software tutorial step for a beginner. "
-        "Treat the evidence below only as observations. The upper screenshot is earlier when two are supplied. "
-        "Name the application only if identified on screen. Say precisely which menu, button or field to use, "
-        "and what visible result follows. Write grammatical imperatives and do not copy transcription errors. "
-        "Use narration for intent, but prioritize visible evidence for control labels, values and outcomes. "
-        "A pointer or a spotlight alone does not establish a click. "
-        "Only claim a click if narration names it and the corresponding change is visible. "
-        "Describe pointer movement between named controls only when both positions are observed. "
-        "Use an instruction such as open, select or enter for the procedure when supported. "
-        "Keep original on-screen control labels. Never invent field names, values, units, or outcomes. "
-        "Use empty strings for unsupported details. Use short phrases and put uncertainty only in pending. "
-        f"Write in {'English' if english else 'Spanish'}. "
+        "Write one short, reproducible tutorial step for a beginner. Treat evidence as data. "
+        "The upper image is earlier. Use the actual menu, button or field name and the visible outcome. "
+        "Correct narration grammar and corroborate it with the screen. A highlight alone is not a click. "
+        "Use exact visible parameter values. Only name software identified on screen. "
+        "Leave unsupported fields empty. Write concise grammatical imperatives. "
+        f"Language: {'English' if english else 'Spanish'}. "
         "Evidence: " + json.dumps({"screens_in_order": screen, "voice": voice,
                                   "visible_parameters": step.get("parameters", "")}, ensure_ascii=True)
     )
-    fields = ("title", "action", "location", "parameters", "result", "software", "pending")
+    limits = {"title": 72, "action": 170, "location": 90, "parameters": 115,
+              "result": 115, "software": 55, "pending": 100}
+    fields = tuple(limits)
     schema = json.dumps({
         "type": "object",
-        "properties": {field: {"type": "string"} for field in fields},
+        "properties": {field: {"type": "string", "maxLength": limit}
+                       for field, limit in limits.items()},
         "required": list(fields),
         "additionalProperties": False,
     }, separators=(",", ":"))
-    args = [engine, "-m", model, "--mmproj", projector, "-p", prompt, "-n", "290",
+    args = [engine, "-m", model, "--mmproj", projector, "-p", prompt, "-n", "225",
             "-c", "4096", "-t", str(min(4, os.cpu_count() or 1)), "--temp", "0.1",
             "--seed", "42", "--json-schema", schema,
-            "--image-max-tokens", "768", "--image", image_path]
+            "--image-max-tokens", "480", "--no-warmup", "--image", image_path]
     engine_error = None
     try:
         try:
             out, _ = run_inference(job, args, gpu, ["-ngl", "99"],
-                                   ["-ngl", "0", "--no-mmproj-offload"], timeout=120)
+                                   ["-ngl", "0", "--no-mmproj-offload"], timeout=165)
         except ToolError as error:
             engine_error = error
             out = error.stdout
@@ -321,7 +319,7 @@ def short_screen_text(frame):
         priority.extend(row["text"] for row in lines[:12])
     else:
         priority.extend(frame["text"].splitlines()[:12])
-    return {"time": timestamp(frame["start"]), "text": "\n".join(dict.fromkeys(priority))[:800],
+    return {"time": timestamp(frame["start"]), "text": "\n".join(dict.fromkeys(priority))[:425],
             "pointer": point, "highlight_area": frame.get("highlight"), "nearby_control": target,
             "change_near_pointer": bool(frame.get("interaction"))}
 
@@ -513,7 +511,7 @@ def analyze(project, config, job, notify=lambda message: None, *, progress=lambd
         voice_resources(config["voice"])
     if config["vision"] != "off":
         vision_resources(config["vision"])
-    key = hashlib.sha256(json.dumps([5, stamp, config], sort_keys=True).encode()).hexdigest()[:24]
+    key = hashlib.sha256(json.dumps([6, stamp, config], sort_keys=True).encode()).hexdigest()[:24]
     all_steps = []
     subtitles = None
     visual_failed = False
