@@ -10,7 +10,11 @@ $sevenZip = Join-Path $env:ProgramFiles '7-Zip/7z.exe'
 function Get-Asset($Url, $Path, $Sha256 = '') {
     New-Item -ItemType Directory -Force (Split-Path -Parent $Path) | Out-Null
     Write-Host "Descargando $(Split-Path -Leaf $Path)"
-    & $curl -fLsS --retry 4 --retry-all-errors --connect-timeout 30 -o $Path $Url
+    $requestUrl = $Url
+    if ($Url.StartsWith('https://huggingface.co/')) {
+        $requestUrl = "${Url}?download=true"
+    }
+    & $curl -fLsS --retry 3 --retry-all-errors --connect-timeout 25 --speed-limit 32768 --speed-time 30 --max-time 180 -o $Path $requestUrl
     if ($LASTEXITCODE -ne 0) { throw "Falló la descarga de $Url." }
     if ($Sha256 -and (Get-FileHash $Path -Algorithm SHA256).Hash -ne $Sha256) {
         throw "SHA-256 inesperado para $Path."
